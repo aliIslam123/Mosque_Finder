@@ -8,8 +8,11 @@ import '../../features/nearby/nearby_screen.dart';
 import '../../features/mosque_detail/mosque_detail_screen.dart';
 import '../../features/qibla/qibla_screen.dart';
 import '../../features/community/community_screen.dart';
+import '../../features/community/add_mosque_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/profile/profile_screen.dart';
+import '../../features/profile/favorites_screen.dart';
+import '../../features/notifications/notifications_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
@@ -70,6 +73,21 @@ final appRouter = GoRouter(
       path: '/profile',
       parentNavigatorKey: _rootNavigatorKey,
       builder: (_, __) => const ProfileScreen(),
+    ),
+    GoRoute(
+      path: '/add-mosque',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (_, __) => const AddMosqueScreen(),
+    ),
+    GoRoute(
+      path: '/favorites',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (_, __) => const FavoritesScreen(),
+    ),
+    GoRoute(
+      path: '/notifications',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (_, __) => const NotificationsScreen(),
     ),
   ],
 );

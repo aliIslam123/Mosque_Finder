@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "53762462947",
+    "project_id": "mosque-finder-ali123",
+    "storage_bucket": "mosque-finder-ali123.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:53762462947:android:b221465546d1a63723a1d6",
+        "android_client_info": {
+          "package_name": "com.example.mosque_finder"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGF1_zWidQJOhOCAnQLNBxZA0L61PcLoo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

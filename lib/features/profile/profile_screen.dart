@@ -6,7 +6,9 @@ import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
 import '../../shared/widgets/toast_widget.dart';
+import '../../data/models/community_post_model.dart';
 import '../../data/models/settings_model.dart';
+import '../community/providers/community_provider.dart';
 import '../settings/providers/settings_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -15,8 +17,28 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final activities = ref.watch(communityProvider).activities;
     final isArabic = settings.language == AppLanguage.arabic;
     final isRegistered = settings.isProfileRegistered;
+
+    final userActivities = isRegistered
+        ? activities
+            .where((a) => a.contributorName == settings.contributorName)
+            .toList()
+        : const <CommunityActivity>[];
+    final addedCount = userActivities
+        .where((a) => a.type == CommunityActionType.addMosque)
+        .length;
+    final confirmedCount = userActivities
+        .where((a) =>
+            a.type == CommunityActionType.confirmMosque ||
+            a.type == CommunityActionType.reviewPositive)
+        .length;
+    final reportsCount = userActivities
+        .where((a) =>
+            a.type == CommunityActionType.reportMosque ||
+            a.type == CommunityActionType.reviewNegative)
+        .length;
 
     final initialLetter = settings.contributorName.isNotEmpty
         ? settings.contributorName[0]
@@ -221,14 +243,14 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // 3. Stats Grid
+          // 3. Stats Grid (Computed from real user contributions)
           Row(
             children: [
               Expanded(
                 child: _buildStatBox(
                   icon: Icons.add_location_alt_outlined,
                   color: AppColors.primary,
-                  count: isRegistered ? '3' : '0',
+                  count: '$addedCount',
                   label: isArabic ? 'مساجد أضفتها' : 'Added',
                 ),
               ),
@@ -237,8 +259,8 @@ class ProfileScreen extends ConsumerWidget {
                 child: _buildStatBox(
                   icon: Icons.check_circle_outline_rounded,
                   color: AppColors.verified,
-                  count: isRegistered ? '12' : '0',
-                  label: isArabic ? 'مساجد أكدتها' : 'Confirmed',
+                  count: '$confirmedCount',
+                  label: isArabic ? 'تقييمات وتأكيدات' : 'Confirmed',
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -246,11 +268,64 @@ class ProfileScreen extends ConsumerWidget {
                 child: _buildStatBox(
                   icon: Icons.flag_outlined,
                   color: AppColors.flagged,
-                  count: isRegistered ? '1' : '0',
+                  count: '$reportsCount',
                   label: isArabic ? 'بلاغات قدمتها' : 'Reports',
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          // Saved / Favorite Mosques Card
+          InkWell(
+            borderRadius: AppSpacing.cardRadius,
+            onTap: () => context.push('/favorites'),
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceLowest,
+                borderRadius: AppSpacing.cardRadius,
+                border:
+                    Border.all(color: AppColors.outlineVariant.withAlpha(80)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryMuted,
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                    ),
+                    child: const Icon(Icons.bookmark_rounded,
+                        color: AppColors.primary, size: 22),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isArabic ? 'المساجد المحفوظة' : 'Saved Mosques',
+                          style: AppTextStyles.labelLg
+                              .copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          isArabic
+                              ? '${settings.favoriteMosqueIds.length} مسجد في المفضلة'
+                              : '${settings.favoriteMosqueIds.length} saved mosques',
+                          style: AppTextStyles.bodySm.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.arrow_forward_ios_rounded,
+                      size: 16, color: AppColors.onSurfaceVariant),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
 

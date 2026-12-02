@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/routing/app_router.dart';
+import 'core/services/firebase_service.dart';
 import 'core/theme/app_theme.dart';
+import 'data/datasources/remote/firestore_mosque_datasource.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'data/models/settings_model.dart';
 
@@ -17,6 +19,11 @@ void main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+
+  // Initialize Firebase & Anonymous Auth, then seed initial mosques if DB is empty
+  await FirebaseService.initialize();
+  // Run seeding without blocking app launch
+  FirestoreMosqueDataSource.seedInitialMosquesIfEmpty();
 
   // Load shared preferences before app starts
   final prefs = await SharedPreferences.getInstance();

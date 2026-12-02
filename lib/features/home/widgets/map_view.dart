@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/constants/app_typography.dart';
@@ -114,11 +115,7 @@ class _MapViewState extends ConsumerState<MapView>
           right: AppSpacing.md,
           child: _AddMosqueButton(
             label: isArabic ? 'إضافة مسجد' : 'Add Mosque',
-            onTap: () => showAppToast(
-              context,
-              isArabic ? 'انقر على الخريطة لتحديد موقع المسجد الجديد' : 'Tap map to add a mosque',
-              icon: Icons.add_location_alt_outlined,
-            ),
+            onTap: () => context.push('/add-mosque'),
           ),
         ),
 

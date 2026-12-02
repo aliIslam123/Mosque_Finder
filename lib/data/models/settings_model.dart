@@ -21,6 +21,8 @@ class AppSettings {
   final String phone;
   final String email;
   final int contributionPoints;
+  final List<String> favoriteMosqueIds;
+  final List<String> confirmedMosqueIds;
 
   const AppSettings({
     this.language = AppLanguage.arabic,
@@ -37,6 +39,8 @@ class AppSettings {
     this.phone = '',
     this.email = '',
     this.contributionPoints = 0,
+    this.favoriteMosqueIds = const [],
+    this.confirmedMosqueIds = const [],
   });
 
   bool get isProfileRegistered =>
@@ -81,6 +85,8 @@ class AppSettings {
     String? phone,
     String? email,
     int? contributionPoints,
+    List<String>? favoriteMosqueIds,
+    List<String>? confirmedMosqueIds,
   }) {
     return AppSettings(
       language: language ?? this.language,
@@ -97,6 +103,8 @@ class AppSettings {
       phone: phone ?? this.phone,
       email: email ?? this.email,
       contributionPoints: contributionPoints ?? this.contributionPoints,
+      favoriteMosqueIds: favoriteMosqueIds ?? this.favoriteMosqueIds,
+      confirmedMosqueIds: confirmedMosqueIds ?? this.confirmedMosqueIds,
     );
   }
 }

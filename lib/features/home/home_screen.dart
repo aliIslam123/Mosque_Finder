@@ -38,7 +38,7 @@ class HomeScreen extends ConsumerWidget {
               title: isArabic ? 'الخريطة' : 'Map',
               actions: [
                 AppBarNotificationButton(
-                  onTap: () => showAppToast(context, isArabic ? 'لا توجد إشعارات جديدة' : 'No new notifications'),
+                  onTap: () => context.push('/notifications'),
                 ),
               ],
             ),

@@ -1,13 +1,18 @@
 // lib/features/community/community_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
 import '../../shared/widgets/app_bar_widget.dart';
+import '../../shared/widgets/photo_picker_field.dart';
 import '../../shared/widgets/toast_widget.dart';
+import '../../data/datasources/local/mock_mosque_datasource.dart';
 import '../../data/models/community_post_model.dart';
+import '../../data/models/mosque_model.dart';
 import '../../data/models/settings_model.dart';
+import '../mosques/providers/mosques_provider.dart';
 import '../settings/providers/settings_provider.dart';
 import 'providers/community_provider.dart';
 
@@ -27,10 +32,7 @@ class CommunityScreen extends ConsumerWidget {
         title: isArabic ? 'المجتمع' : 'Community',
         actions: [
           AppBarNotificationButton(
-            onTap: () => showAppToast(
-              context,
-              isArabic ? 'لا توجد تنبيهات جديدة' : 'No new notifications',
-            ),
+            onTap: () => context.push('/notifications'),
           ),
         ],
       ),
@@ -95,9 +97,13 @@ class CommunityScreen extends ConsumerWidget {
                 _buildFeedHeader(isArabic),
                 const SizedBox(height: AppSpacing.sm),
 
+                // Feed Filter Chips
+                _buildFeedFilters(ref, communityState, isArabic),
+                const SizedBox(height: AppSpacing.sm),
+
                 // 5. Activity Feed Items
-                ...communityState.activities.map((activity) {
-                  return _buildFeedItem(activity, isArabic);
+                ...communityState.filteredActivities.map((activity) {
+                  return _buildFeedItem(context, activity, isArabic);
                 }),
                 const SizedBox(height: AppSpacing.xxl),
               ],
@@ -423,19 +429,58 @@ class CommunityScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildFeedItem(CommunityActivity item, bool isArabic) {
+  Widget _buildFeedFilters(
+      WidgetRef ref, CommunityState state, bool isArabic) {
+    final items = <(CommunityActionType?, String)>[
+      (null, isArabic ? 'الكل' : 'All'),
+      (CommunityActionType.addMosque, isArabic ? 'مساجد جديدة' : 'Added'),
+      (CommunityActionType.reviewPositive, isArabic ? 'تقييمات إيجابية' : 'Positive'),
+      (CommunityActionType.reviewNegative, isArabic ? 'بلاغات' : 'Reports'),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: items.map((entry) {
+          final isSelected = state.filterType == entry.$1;
+          return Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: ChoiceChip(
+              label: Text(
+                entry.$2,
+                style: AppTextStyles.labelSm.copyWith(
+                  color: isSelected ? Colors.white : AppColors.onSurfaceVariant,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              selected: isSelected,
+              selectedColor: AppColors.primary,
+              backgroundColor: AppColors.surfaceContainer,
+              onSelected: (_) =>
+                  ref.read(communityProvider.notifier).setFilter(entry.$1),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildFeedItem(
+      BuildContext context, CommunityActivity item, bool isArabic) {
     final (IconData icon, Color color, Color bg) = switch (item.type) {
       CommunityActionType.addMosque => (
           Icons.add_business_rounded,
           AppColors.primary,
           AppColors.primaryMuted,
         ),
-      CommunityActionType.confirmMosque => (
-          Icons.check_circle_rounded,
+      CommunityActionType.confirmMosque ||
+      CommunityActionType.reviewPositive => (
+          Icons.thumb_up_alt_rounded,
           AppColors.verified,
           AppColors.verifiedBg,
         ),
-      CommunityActionType.reportMosque => (
+      CommunityActionType.reportMosque ||
+      CommunityActionType.reviewNegative => (
           Icons.flag_rounded,
           AppColors.flagged,
           AppColors.flaggedBg,
@@ -452,96 +497,120 @@ class CommunityScreen extends ConsumerWidget {
         ),
     };
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceLowest,
-        borderRadius: AppSpacing.cardRadius,
-        border: Border.all(color: AppColors.outlineVariant.withAlpha(70)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(width: AppSpacing.md),
+    final actionVerb = switch (item.type) {
+      CommunityActionType.addMosque => (isArabic ? 'أضاف ' : 'added '),
+      CommunityActionType.confirmMosque => (isArabic ? 'أكد وجود ' : 'confirmed '),
+      CommunityActionType.reviewPositive => (isArabic ? 'قيّم إيجابياً ' : 'reviewed '),
+      CommunityActionType.reportMosque ||
+      CommunityActionType.reviewNegative =>
+        (isArabic ? 'أبلغ عن ' : 'reported '),
+      CommunityActionType.updateInfo ||
+      CommunityActionType.updateFacility =>
+        (isArabic ? 'اقترح تعديلاً لـ ' : 'suggested edit for '),
+    };
 
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                RichText(
-                  text: TextSpan(
-                    style: AppTextStyles.labelMd.copyWith(
-                      color: AppColors.onSurface,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: '${item.contributorName} ',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+    return InkWell(
+      borderRadius: AppSpacing.cardRadius,
+      onTap: item.mosqueId != null
+          ? () => context.push('/mosque/${item.mosqueId}')
+          : null,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceLowest,
+          borderRadius: AppSpacing.cardRadius,
+          border: Border.all(color: AppColors.outlineVariant.withAlpha(70)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
+                    text: TextSpan(
+                      style: AppTextStyles.labelMd.copyWith(
+                        color: AppColors.onSurface,
                       ),
-                      TextSpan(
-                        text: item.type == CommunityActionType.addMosque
-                            ? (isArabic ? 'أضاف ' : 'added ')
-                            : item.type == CommunityActionType.confirmMosque
-                                ? (isArabic ? 'أكد وجود ' : 'confirmed ')
-                                : (isArabic ? 'أبلغ عن ' : 'reported '),
-                      ),
-                      TextSpan(
-                        text: item.mosqueName,
-                        style: const TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
+                      children: [
+                        TextSpan(
+                          text: '${item.contributorName} ',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Text(
-                      '${item.neighborhood} • ${item.timeAgo}',
-                      style: AppTextStyles.bodySm.copyWith(
-                        color: AppColors.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
-                    ),
-                    if (item.statusLabel != null) ...[
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: item.isPending
-                              ? AppColors.unverifiedBg
-                              : AppColors.verifiedBg,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          item.statusLabel!,
-                          style: AppTextStyles.labelSm.copyWith(
-                            color: item.isPending
-                                ? AppColors.unverified
-                                : AppColors.verified,
-                            fontSize: 10,
+                        TextSpan(text: actionVerb),
+                        TextSpan(
+                          text: item.mosqueName,
+                          style: const TextStyle(
+                            color: AppColors.primary,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                  if (item.comment != null && item.comment!.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      item.comment!,
+                      style: AppTextStyles.bodySm.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                        fontSize: 12,
                       ),
-                    ],
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text(
+                        '${item.neighborhood} • ${item.getRelativeTime(isArabic)}',
+                        style: AppTextStyles.bodySm.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                      ),
+                      if (item.statusLabel != null) ...[
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: item.isPending
+                                ? AppColors.unverifiedBg
+                                : AppColors.verifiedBg,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            item.statusLabel!,
+                            style: AppTextStyles.labelSm.copyWith(
+                              color: item.isPending
+                                  ? AppColors.unverified
+                                  : AppColors.verified,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -551,16 +620,69 @@ class CommunityScreen extends ConsumerWidget {
     if (!settings.isProfileRegistered) {
       showAppToast(
         context,
-        isArabic ? 'يرجى تسجيل بياناتك أولاً لإضافة المساجد' : 'Please register your details first',
+        isArabic
+            ? 'يرجى تسجيل بياناتك أولاً لإضافة المساجد'
+            : 'Please register your details first',
+        icon: Icons.lock_outline,
+      );
+      return;
+    }
+    context.push('/add-mosque');
+  }
+
+  void _showConfirmMosqueSheet(
+      BuildContext context, WidgetRef ref, bool isArabic) {
+    _showCommunityReviewSheet(context, ref, isArabic, isPositive: true);
+  }
+
+  void _showReportSheet(BuildContext context, WidgetRef ref, bool isArabic) {
+    _showCommunityReviewSheet(context, ref, isArabic, isPositive: false);
+  }
+
+  void _showCommunityReviewSheet(
+    BuildContext context,
+    WidgetRef ref,
+    bool isArabic, {
+    required bool isPositive,
+  }) {
+    final settings = ref.read(settingsProvider);
+    if (!settings.isProfileRegistered) {
+      showAppToast(
+        context,
+        isArabic
+            ? 'يرجى تسجيل بياناتك أولاً للمشاركة في المجتمع'
+            : 'Please register your details first',
         icon: Icons.lock_outline,
       );
       return;
     }
 
-    final nameCtrl = TextEditingController();
-    final addressCtrl = TextEditingController();
-    bool hasWomenArea = false;
-    bool hasWudu = true;
+    final allMosques = ref.read(mosquesStreamProvider).valueOrNull ??
+        MockMosqueDataSource.getAll();
+    if (allMosques.isEmpty) return;
+
+    // For confirmation, prefer unverified mosques first
+    final sortedMosques = List<MosqueModel>.from(allMosques);
+    if (isPositive) {
+      sortedMosques.sort((a, b) {
+        if (a.status == MosqueStatus.unverified &&
+            b.status != MosqueStatus.unverified) {
+          return -1;
+        }
+        if (b.status == MosqueStatus.unverified &&
+            a.status != MosqueStatus.unverified) {
+          return 1;
+        }
+        return a.distance.compareTo(b.distance);
+      });
+    }
+
+    MosqueModel selectedMosque = sortedMosques.first;
+    final commentCtrl = TextEditingController();
+    int rating = isPositive ? 5 : 1;
+    String? photoBase64;
+    bool showPhotoError = false;
+    bool isSubmitting = false;
 
     showModalBottomSheet(
       context: context,
@@ -568,7 +690,7 @@ class CommunityScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return StatefulBuilder(
-          builder: (context, setSheetState) {
+          builder: (sheetCtx, setSheetState) {
             return Container(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.of(ctx).viewInsets.bottom + AppSpacing.lg,
@@ -578,7 +700,8 @@ class CommunityScreen extends ConsumerWidget {
               ),
               decoration: const BoxDecoration(
                 color: AppColors.surfaceLowest,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusXl)),
+                borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(AppSpacing.radiusXl)),
               ),
               child: SingleChildScrollView(
                 child: Column(
@@ -596,104 +719,211 @@ class CommunityScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    Text(
-                      isArabic ? 'إضافة مسجد أو مصلى جديد' : 'Add New Mosque',
-                      style: AppTextStyles.headlineSm,
+                    Row(
+                      children: [
+                        Icon(
+                          isPositive
+                              ? Icons.verified_rounded
+                              : Icons.warning_amber_rounded,
+                          color: isPositive
+                              ? AppColors.verified
+                              : AppColors.flagged,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            isPositive
+                                ? (isArabic
+                                    ? 'تأكيد / تقييم إيجابي لمسجد بصورة'
+                                    : 'Confirm / Positive Review + Photo')
+                                : (isArabic
+                                    ? 'إبلاغ / تقييم سلبي لمسجد بصورة'
+                                    : 'Report / Negative Review + Photo'),
+                            style: AppTextStyles.headlineSm,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isArabic
-                          ? 'أدخل بيانات المسجد بدقة لتحصل على +5 نقاط مساهمة'
-                          : 'Enter mosque details accurately to earn +5 points',
-                      style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: AppSpacing.sm),
 
-                    TextField(
-                      controller: nameCtrl,
+                    // Select ANY Mosque Dropdown
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedMosque.id,
+                      isExpanded: true,
                       decoration: InputDecoration(
-                        labelText: isArabic ? 'اسم المسجد أو المصلى' : 'Mosque Name',
-                        hintText: isArabic ? 'مثال: مسجد الرحمن' : 'e.g. Al-Rahman Mosque',
+                        labelText: isArabic ? 'اختر المسجد *' : 'Select Mosque *',
                         filled: true,
                         fillColor: AppColors.surfaceContainer,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusMd),
                           borderSide: BorderSide.none,
                         ),
                       ),
+                      items: sortedMosques.map((m) {
+                        return DropdownMenuItem<String>(
+                          value: m.id,
+                          child: Text(
+                            '${isArabic ? m.nameAr : m.nameEn} (${m.neighborhood})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (id) {
+                        if (id == null) return;
+                        setSheetState(() {
+                          selectedMosque = sortedMosques
+                              .firstWhere((m) => m.id == id);
+                        });
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+
+                    // Star Rating
+                    Row(
+                      children: [
+                        Text(
+                          isArabic ? 'التقييم:' : 'Rating:',
+                          style: AppTextStyles.labelMd,
+                        ),
+                        const SizedBox(width: 8),
+                        ...List.generate(5, (i) {
+                          final star = i + 1;
+                          return IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 32),
+                            icon: Icon(
+                              star <= rating
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              color: Colors.amber,
+                              size: 26,
+                            ),
+                            onPressed: () =>
+                                setSheetState(() => rating = star),
+                          );
+                        }),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+
+                    // Mandatory Photo Picker
+                    PhotoPickerField(
+                      photoBase64: photoBase64,
+                      showError: showPhotoError,
+                      isArabic: isArabic,
+                      onPhotoChanged: (b64) {
+                        setSheetState(() {
+                          photoBase64 = b64;
+                          if (b64 != null) showPhotoError = false;
+                        });
+                      },
                     ),
                     const SizedBox(height: AppSpacing.sm),
 
                     TextField(
-                      controller: addressCtrl,
+                      controller: commentCtrl,
+                      maxLines: 3,
                       decoration: InputDecoration(
-                        labelText: isArabic ? 'العنوان أو الحي' : 'Address / Neighborhood',
-                        hintText: isArabic ? 'مثال: شارع النصر، المعادي' : 'e.g. Al-Nasr St, Maadi',
+                        labelText: isArabic
+                            ? 'التعليق أو الملاحظة *'
+                            : 'Comment or Note *',
+                        hintText: isPositive
+                            ? (isArabic
+                                ? 'اكتب رأيك في المسجد ومرافقه...'
+                                : 'Write your positive review...')
+                            : (isArabic
+                                ? 'وضح المشكلة أو سبب البلاغ...'
+                                : 'Explain the issue...'),
                         filled: true,
                         fillColor: AppColors.surfaceContainer,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusMd),
                           borderSide: BorderSide.none,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    CheckboxListTile(
-                      value: hasWomenArea,
-                      activeColor: AppColors.primary,
-                      title: Text(isArabic ? 'يوجد مصلى للسيدات' : "Women's prayer area available"),
-                      contentPadding: EdgeInsets.zero,
-                      onChanged: (val) => setSheetState(() => hasWomenArea = val ?? false),
-                    ),
-                    CheckboxListTile(
-                      value: hasWudu,
-                      activeColor: AppColors.primary,
-                      title: Text(isArabic ? 'تتوفر أماكن وضوء مهيأة' : 'Wudu facilities available'),
-                      contentPadding: EdgeInsets.zero,
-                      onChanged: (val) => setSheetState(() => hasWudu = val ?? true),
                     ),
                     const SizedBox(height: AppSpacing.md),
 
                     SizedBox(
                       width: double.infinity,
-                      height: 50,
+                      height: 48,
                       child: ElevatedButton(
-                        onPressed: () {
-                          if (nameCtrl.text.trim().isEmpty) {
-                            showAppToast(
-                              context,
-                              isArabic ? 'يرجى كتابة اسم المسجد' : 'Please enter mosque name',
-                            );
-                            return;
-                          }
-                          Navigator.pop(ctx);
-                          ref.read(communityProvider.notifier).submitAddMosque(
-                                nameCtrl.text.trim(),
-                                addressCtrl.text.trim(),
-                              );
-                          showAppToast(
-                            context,
-                            isArabic
-                                ? 'جزاك الله خيراً! تم إرسال المسجد بنجاح (+5 نقاط)'
-                                : 'Mosque submitted successfully! (+5 points)',
-                            icon: Icons.stars_rounded,
-                          );
-                        },
+                        onPressed: isSubmitting
+                            ? null
+                            : () async {
+                                if (decodePhotoBase64(photoBase64) == null) {
+                                  setSheetState(() => showPhotoError = true);
+                                  return;
+                                }
+                                final comment = commentCtrl.text.trim();
+                                if (comment.isEmpty) {
+                                  showAppToast(
+                                    context,
+                                    isArabic
+                                        ? 'يرجى كتابة تعليق مع الصورة'
+                                        : 'Please write a comment',
+                                  );
+                                  return;
+                                }
+                                setSheetState(() => isSubmitting = true);
+                                try {
+                                  await ref
+                                      .read(communityProvider.notifier)
+                                      .submitReview(
+                                        mosque: selectedMosque,
+                                        isPositive: isPositive,
+                                        rating: rating,
+                                        comment: comment,
+                                        photoBase64: photoBase64!,
+                                      );
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (context.mounted) {
+                                    showAppToast(
+                                      context,
+                                      isPositive
+                                          ? (isArabic
+                                              ? 'تم نشر تأكيدك وصورتك للجميع (+10 نقاط)'
+                                              : 'Confirmation published (+10 pts)')
+                                          : (isArabic
+                                              ? 'تم إرسال البلاغ مع الصورة (+5 نقاط)'
+                                              : 'Report submitted with photo (+5 pts)'),
+                                      icon: Icons.stars_rounded,
+                                    );
+                                  }
+                                } catch (_) {
+                                  setSheetState(() => isSubmitting = false);
+                                }
+                              },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
+                          backgroundColor: isPositive
+                              ? AppColors.verified
+                              : AppColors.flagged,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.radiusMd),
                           ),
                         ),
-                        child: Text(
-                          isArabic ? 'إرسال للمراجعة المجتمعية (+5 نقاط)' : 'Submit Mosque (+5 pts)',
-                          style: AppTextStyles.labelLg.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        child: isSubmitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : Text(
+                                isPositive
+                                    ? (isArabic
+                                        ? 'نشر التأكيد والتقييم (+10 نقاط)'
+                                        : 'Publish Confirmation (+10)')
+                                    : (isArabic
+                                        ? 'إرسال البلاغ بالصورة (+5 نقاط)'
+                                        : 'Submit Report (+5)'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
                       ),
                     ),
                   ],
@@ -701,229 +931,6 @@ class CommunityScreen extends ConsumerWidget {
               ),
             );
           },
-        );
-      },
-    );
-  }
-
-  void _showConfirmMosqueSheet(BuildContext context, WidgetRef ref, bool isArabic) {
-    final settings = ref.read(settingsProvider);
-    if (!settings.isProfileRegistered) {
-      showAppToast(
-        context,
-        isArabic ? 'يرجى تسجيل بياناتك أولاً لتأكيد المساجد' : 'Please register your details first',
-        icon: Icons.lock_outline,
-      );
-      return;
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusXl)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.outline.withAlpha(80),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                isArabic ? 'تأكيد وجود مسجد في الحي' : 'Confirm Mosque in Neighborhood',
-                style: AppTextStyles.headlineSm,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                isArabic
-                    ? 'اختر مسجداً لتأكيد صحة موقعه ومرافقه واحصل على +10 نقاط'
-                    : 'Select a mosque to confirm its presence and earn +10 points',
-                style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.mosque, color: AppColors.unverified, size: 28),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isArabic ? 'مسجد الرحمن' : 'Al-Rahman Mosque',
-                            style: AppTextStyles.labelLg.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          Text(
-                            isArabic ? 'متفرع من شارع النصر، المعادي (260 م)' : 'Off Al-Nasr St, Maadi (260m)',
-                            style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                        ),
-                      ),
-                      child: Text(isArabic ? 'لست متأكداً' : 'Not sure'),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        ref.read(communityProvider.notifier).submitConfirmation('مسجد الرحمن');
-                        showAppToast(
-                          context,
-                          isArabic
-                              ? 'تم تأكيد المسجد بنجاح! حصلت على +10 نقاط مساهمة'
-                              : 'Mosque confirmed! Earned +10 points',
-                          icon: Icons.stars_rounded,
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.verified,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                        ),
-                      ),
-                      child: Text(
-                        isArabic ? 'نعم، المسجد قائم (+10)' : 'Confirm (+10)',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showReportSheet(BuildContext context, WidgetRef ref, bool isArabic) {
-    final settings = ref.read(settingsProvider);
-    if (!settings.isProfileRegistered) {
-      showAppToast(
-        context,
-        isArabic ? 'يرجى تسجيل بياناتك أولاً لتقديم البلاغات' : 'Please register your details first',
-        icon: Icons.lock_outline,
-      );
-      return;
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusXl)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.outline.withAlpha(80),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  const Icon(Icons.warning_amber_rounded, color: AppColors.flagged),
-                  const SizedBox(width: 8),
-                  Text(
-                    isArabic ? 'الإبلاغ عن مسجد أو خطأ' : 'Report Mosque Issue',
-                    style: AppTextStyles.headlineSm,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                isArabic
-                    ? 'سيقوم فريق المشرفين بمراجعة البلاغ خلال 24 ساعة'
-                    : 'Moderators will review within 24 hours',
-                style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.radio_button_checked, color: AppColors.primary),
-                title: Text(isArabic ? 'مسجد التقوى (مشكوك في تواجده)' : 'Al-Taqwa Mosque (Doubted)'),
-                subtitle: Text(isArabic ? '350 م • ميدان الحرية' : '350m • Freedom Square'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    ref.read(communityProvider.notifier).submitReport('مسجد التقوى');
-                    showAppToast(
-                      context,
-                      isArabic ? 'تم استلام بلاغك، شكراً لمساهمتك' : 'Report received, thank you',
-                      icon: Icons.check_circle_outline,
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flagged,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                    ),
-                  ),
-                  child: Text(isArabic ? 'تأكيد إرسال البلاغ' : 'Confirm Report'),
-                ),
-              ),
-            ],
-          ),
         );
       },
     );

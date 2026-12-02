@@ -16,6 +16,8 @@ class SettingsLocalDataSource {
   static const _keyPhone = 'user_phone';
   static const _keyEmail = 'user_email';
   static const _keyPoints = 'contribution_points';
+  static const _keyFavorites = 'favorite_mosque_ids';
+  static const _keyConfirmed = 'confirmed_mosque_ids';
 
   final SharedPreferences _prefs;
 
@@ -38,6 +40,8 @@ class SettingsLocalDataSource {
       phone: _prefs.getString(_keyPhone) ?? '',
       email: _prefs.getString(_keyEmail) ?? '',
       contributionPoints: _prefs.getInt(_keyPoints) ?? 0,
+      favoriteMosqueIds: _prefs.getStringList(_keyFavorites) ?? const [],
+      confirmedMosqueIds: _prefs.getStringList(_keyConfirmed) ?? const [],
     );
   }
 
@@ -56,6 +60,8 @@ class SettingsLocalDataSource {
     await _prefs.setString(_keyPhone, s.phone);
     await _prefs.setString(_keyEmail, s.email);
     await _prefs.setInt(_keyPoints, s.contributionPoints);
+    await _prefs.setStringList(_keyFavorites, s.favoriteMosqueIds);
+    await _prefs.setStringList(_keyConfirmed, s.confirmedMosqueIds);
   }
 
   SearchRadius _radiusFromInt(int r) {

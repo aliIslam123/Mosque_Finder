@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
@@ -42,10 +43,7 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
         title: isArabic ? 'المساجد' : 'Nearby',
         actions: [
           AppBarNotificationButton(
-            onTap: () => showAppToast(
-              context,
-              isArabic ? 'لا توجد تنبيهات جديدة' : 'No new notifications',
-            ),
+            onTap: () => context.push('/notifications'),
           ),
         ],
       ),
@@ -77,10 +75,6 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
 
                 // 3. Status Filters Row
                 _buildStatusFilters(nearbyState, isArabic),
-                const SizedBox(height: AppSpacing.xs),
-
-                // 4. State Preview Pills (Design Reference Feature)
-                _buildStatePreviewBar(nearbyState, isArabic),
               ],
             ),
           ),
@@ -302,82 +296,6 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatePreviewBar(NearbyState state, bool isArabic) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          Icon(
-            Icons.play_circle_outline_rounded,
-            size: 14,
-            color: AppColors.onSurfaceVariant.withAlpha(160),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            isArabic ? 'معاينة الحالات:' : 'Preview states:',
-            style: AppTextStyles.labelSm.copyWith(
-              color: AppColors.onSurfaceVariant.withAlpha(160),
-              fontSize: 10,
-            ),
-          ),
-          const Spacer(),
-          _buildPreviewPill(
-            title: isArabic ? 'القائمة' : 'List',
-            isActive: state.view == NearbyView.list,
-            onTap: () =>
-                ref.read(nearbyProvider.notifier).setView(NearbyView.list),
-          ),
-          const SizedBox(width: 4),
-          _buildPreviewPill(
-            title: isArabic ? 'فراغ' : 'Empty',
-            isActive: state.view == NearbyView.empty,
-            onTap: () =>
-                ref.read(nearbyProvider.notifier).setView(NearbyView.empty),
-          ),
-          const SizedBox(width: 4),
-          _buildPreviewPill(
-            title: isArabic ? 'إذن الموقع' : 'Permission',
-            isActive: state.view == NearbyView.locationPermission,
-            onTap: () => ref
-                .read(nearbyProvider.notifier)
-                .setView(NearbyView.locationPermission),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPreviewPill({
-    required String title,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: isActive
-              ? AppColors.primaryMuted
-              : AppColors.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: isActive ? AppColors.primary : Colors.transparent,
-            width: 0.8,
-          ),
-        ),
-        child: Text(
-          title,
-          style: AppTextStyles.labelSm.copyWith(
-            color: isActive ? AppColors.primary : AppColors.onSurfaceVariant,
-            fontSize: 10,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-          ),
         ),
       ),
     );

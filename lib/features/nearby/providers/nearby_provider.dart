@@ -2,6 +2,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/mosque_model.dart';
 import '../../../data/datasources/local/mock_mosque_datasource.dart';
+import '../../mosques/providers/mosques_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 
 enum NearbyView { list, empty, locationPermission }
@@ -47,15 +48,23 @@ class NearbyState {
 const _sentinel = Object();
 
 class NearbyNotifier extends Notifier<NearbyState> {
+  double? _overrideRadius;
+  MosqueStatus? _statusFilter;
+  String _searchQuery = '';
+
   @override
   NearbyState build() {
     final settings = ref.watch(settingsProvider);
-    final all = MockMosqueDataSource.getAll();
-    final filtered = _applyFilters(all, null, '', settings.radiusInMeters);
+    final all = ref.watch(mosquesStreamProvider).valueOrNull ??
+        MockMosqueDataSource.getAll();
+    final radius = _overrideRadius ?? settings.radiusInMeters;
+    final filtered = _applyFilters(all, _statusFilter, _searchQuery, radius);
     return NearbyState(
       allMosques: all,
       filteredMosques: filtered,
-      radiusMeters: settings.radiusInMeters,
+      statusFilter: _statusFilter,
+      searchQuery: _searchQuery,
+      radiusMeters: radius,
     );
   }
 
@@ -66,16 +75,22 @@ class NearbyNotifier extends Notifier<NearbyState> {
     double radius,
   ) {
     var list = all.where((m) => m.distance <= radius).toList();
+    // If user is outside seed city and search is empty, show all mosques sorted by distance
+    if (list.isEmpty && query.trim().isEmpty && all.isNotEmpty) {
+      list = List<MosqueModel>.from(all);
+    }
     if (status != null) {
       list = list.where((m) => m.status == status).toList();
     }
     if (query.trim().isNotEmpty) {
       final q = query.trim().toLowerCase();
-      list = list
+      list = all
           .where((m) =>
-              m.nameAr.toLowerCase().contains(q) ||
-              m.neighborhood.toLowerCase().contains(q) ||
-              m.address.toLowerCase().contains(q))
+              (status == null || m.status == status) &&
+              (m.nameAr.toLowerCase().contains(q) ||
+                  m.nameEn.toLowerCase().contains(q) ||
+                  m.neighborhood.toLowerCase().contains(q) ||
+                  m.address.toLowerCase().contains(q)))
           .toList();
     }
     list.sort((a, b) => a.distance.compareTo(b.distance));
@@ -83,26 +98,29 @@ class NearbyNotifier extends Notifier<NearbyState> {
   }
 
   void setStatusFilter(MosqueStatus? status) {
+    _statusFilter = status;
     state = state.copyWith(
       statusFilter: status,
       filteredMosques: _applyFilters(
-        state.allMosques, status, state.searchQuery, state.radiusMeters),
+          state.allMosques, status, state.searchQuery, state.radiusMeters),
     );
   }
 
   void setSearch(String query) {
+    _searchQuery = query;
     state = state.copyWith(
       searchQuery: query,
       filteredMosques: _applyFilters(
-        state.allMosques, state.statusFilter, query, state.radiusMeters),
+          state.allMosques, state.statusFilter, query, state.radiusMeters),
     );
   }
 
   void setRadius(double meters) {
+    _overrideRadius = meters;
     state = state.copyWith(
       radiusMeters: meters,
       filteredMosques: _applyFilters(
-        state.allMosques, state.statusFilter, state.searchQuery, meters),
+          state.allMosques, state.statusFilter, state.searchQuery, meters),
     );
   }
 
@@ -114,8 +132,10 @@ class NearbyNotifier extends Notifier<NearbyState> {
     final updated = state.allMosques.map((m) {
       if (m.id == mosqueId) {
         return m.copyWith(
-          status: MosqueStatus.verified,
           communityConfirmations: m.communityConfirmations + 1,
+          status: m.communityConfirmations + 1 >= 3
+              ? MosqueStatus.verified
+              : m.status,
         );
       }
       return m;
@@ -123,7 +143,7 @@ class NearbyNotifier extends Notifier<NearbyState> {
     state = state.copyWith(
       allMosques: updated,
       filteredMosques: _applyFilters(
-        updated, state.statusFilter, state.searchQuery, state.radiusMeters),
+          updated, state.statusFilter, state.searchQuery, state.radiusMeters),
     );
   }
 }

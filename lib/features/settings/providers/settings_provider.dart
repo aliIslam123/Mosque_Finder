@@ -56,6 +56,24 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> addPoints(int points) =>
       _save(state.copyWith(contributionPoints: state.contributionPoints + points));
+
+  Future<bool> toggleFavorite(String mosqueId) async {
+    final current = List<String>.from(state.favoriteMosqueIds);
+    final added = !current.contains(mosqueId);
+    if (added) {
+      current.add(mosqueId);
+    } else {
+      current.remove(mosqueId);
+    }
+    await _save(state.copyWith(favoriteMosqueIds: current));
+    return added;
+  }
+
+  Future<void> markMosqueConfirmed(String mosqueId) async {
+    if (state.confirmedMosqueIds.contains(mosqueId)) return;
+    final current = List<String>.from(state.confirmedMosqueIds)..add(mosqueId);
+    await _save(state.copyWith(confirmedMosqueIds: current));
+  }
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(

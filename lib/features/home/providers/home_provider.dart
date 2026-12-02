@@ -2,6 +2,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/mosque_model.dart';
 import '../../../data/datasources/local/mock_mosque_datasource.dart';
+import '../../mosques/providers/mosques_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 
 class HomeState {
@@ -37,19 +38,32 @@ class HomeState {
 const _sentinel = Object();
 
 class HomeNotifier extends Notifier<HomeState> {
+  double? _overrideRadius;
+
   @override
   HomeState build() {
     final settings = ref.watch(settingsProvider);
-    final all = MockMosqueDataSource.getAll();
-    final nearby = all
-        .where((m) => m.distance <= settings.radiusInMeters)
-        .toList()
-      ..sort((a, b) => a.distance.compareTo(b.distance));
+    final all = ref.watch(mosquesStreamProvider).valueOrNull ??
+        MockMosqueDataSource.getAll();
+    final radius = _overrideRadius ?? settings.radiusInMeters;
+    final nearby = _filterByRadius(all, radius);
     return HomeState(
       nearbyMosques: nearby,
       selectedMosque: nearby.isNotEmpty ? nearby.first : null,
-      radiusMeters: settings.radiusInMeters,
+      radiusMeters: radius,
     );
+  }
+
+  List<MosqueModel> _filterByRadius(List<MosqueModel> all, double radius) {
+    final list = all.where((m) => m.distance <= radius).toList()
+      ..sort((a, b) => a.distance.compareTo(b.distance));
+    // If none in strict radius (e.g. user is far from Cairo seed), show nearest 5
+    if (list.isEmpty && all.isNotEmpty) {
+      final sorted = List<MosqueModel>.from(all)
+        ..sort((a, b) => a.distance.compareTo(b.distance));
+      return sorted.take(5).toList();
+    }
+    return list;
   }
 
   void selectMosque(MosqueModel mosque) {
@@ -57,11 +71,10 @@ class HomeNotifier extends Notifier<HomeState> {
   }
 
   void setRadius(double meters) {
-    final all = MockMosqueDataSource.getAll();
-    final nearby = all
-        .where((m) => m.distance <= meters)
-        .toList()
-      ..sort((a, b) => a.distance.compareTo(b.distance));
+    _overrideRadius = meters;
+    final all = ref.read(mosquesStreamProvider).valueOrNull ??
+        MockMosqueDataSource.getAll();
+    final nearby = _filterByRadius(all, meters);
     state = state.copyWith(
       nearbyMosques: nearby,
       radiusMeters: meters,

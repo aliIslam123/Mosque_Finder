@@ -1,0 +1,432 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: mosques
+    // Document ID: {mosqueId}
+    // Fields:
+    //   - nameAr: string (required, 1..150 chars, immutable)
+    //   - address: string (required, 0..300 chars, immutable)
+    //   - latitude: number (required, -90..90, immutable)
+    //   - longitude: number (required, -180..180, immutable)
+    //   - status: string (required, 'unverified' | 'verified' on create; 'unverified' | 'verified' | 'flagged' on update)
+    //   - photoBase64: string (required, 101..450000 chars, immutable)
+    //   - addedByUid: string (required, == request.auth.uid on create, immutable)
+    //   - id: string (optional, <= 128 chars, immutable)
+    //   - nameEn: string (optional, <= 150 chars, immutable)
+    //   - neighborhood: string (optional, <= 150 chars, immutable)
+    //   - description: string | null (optional, <= 1000 chars, immutable)
+    //   - phone: string | null (optional, <= 30 chars, immutable)
+    //   - facilities: map (optional, allowed bool keys only)
+    //   - prayerTimes: map (optional, allowed time string keys, immutable)
+    //   - iqamaTimes: map (optional, allowed time string keys, immutable)
+    //   - communityConfirmations: int (optional, >= 0, +1 step on update)
+    //   - negativeReportsCount: int (optional, >= 0, +1 step on update)
+    //   - positiveReviewsCount: int (optional, >= 0, +1 step on update)
+    //   - negativeReviewsCount: int (optional, >= 0, +1 step on update)
+    //   - lastVerified: timestamp | null (optional)
+    //   - createdAt: timestamp (optional, immutable)
+    //
+    // Subcollection: mosques/{mosqueId}/reviews
+    // Document ID: {reviewId}
+    // Fields:
+    //   - authorUid: string (required, == request.auth.uid)
+    //   - authorName: string (required, 2..100 chars)
+    //   - isPositive: bool (required)
+    //   - rating: int (required, 1..5)
+    //   - comment: string (required, 1..1000 chars)
+    //   - photoBase64: string (required, 101..450000 chars)
+    //   - createdAt: timestamp (optional)
+    //   - mosqueId: string (optional, == mosqueId)
+    //   - id: string (optional, <= 128 chars)
+    //
+    // Collection: community_activities
+    // Document ID: {activityId}
+    // Fields:
+    //   - contributorUid: string (required, == request.auth.uid)
+    //   - mosqueName: string (required, 1..150 chars)
+    //   - contributorName: string (required, 1..100 chars)
+    //   - id: string (optional, <= 128 chars)
+    //   - type: string (optional, 1..50 chars)
+    //   - neighborhood: string (optional, <= 150 chars)
+    //   - timeAgo: string (optional, <= 50 chars)
+    //   - pointsEarned: int | null (optional, 0..1000)
+    //   - statusLabel: string | null (optional, <= 50 chars)
+    //   - isPending: bool (optional)
+    //   - mosqueId: string (optional, <= 128 chars)
+    //   - createdAt: timestamp (optional)
+    //
+    // Collection: edit_suggestions
+    // Document ID: {suggestionId}
+    // Fields:
+    //   - authorUid: string (required, == request.auth.uid)
+    //   - note: string (required, 1..1000 chars)
+    //   - id: string (optional, <= 128 chars)
+    //   - mosqueId: string (optional, <= 128 chars)
+    //   - mosqueName: string (optional, <= 150 chars)
+    //   - status: string (optional, == 'pending')
+    //   - createdAt: timestamp (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated (including Anonymous Auth)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource based on a specific UID field
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify addedByUid matches the authenticated user on create
+    function uidUnchanged(uidField) {
+      return uidField in request.resource.data &&
+             request.resource.data[uidField] is string &&
+             request.resource.data[uidField] == request.auth.uid;
+    }
+
+    // Ensure a UID field is not modified on update
+    function uidNotModified(uidField) {
+      return !(uidField in request.resource.data) ||
+             request.resource.data[uidField] == resource.data[uidField];
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate string length on a required field
+    function validStringLength(data, field, minLen, maxLen) {
+      return field in data &&
+             data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    // Validate optional string (if present, must be string within length)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate optional nullable string
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate facilities map structure and boolean types
+    function isValidFacilities(facilities) {
+      return facilities is map &&
+             facilities.keys().hasOnly([
+               'womenPrayerArea',
+               'wuduFacilities',
+               'parking',
+               'wheelchairAccess',
+               'airConditioning',
+               'library'
+             ]) &&
+             (!('womenPrayerArea' in facilities) || facilities.womenPrayerArea is bool) &&
+             (!('wuduFacilities' in facilities) || facilities.wuduFacilities is bool) &&
+             (!('parking' in facilities) || facilities.parking is bool) &&
+             (!('wheelchairAccess' in facilities) || facilities.wheelchairAccess is bool) &&
+             (!('airConditioning' in facilities) || facilities.airConditioning is bool) &&
+             (!('library' in facilities) || facilities.library is bool);
+    }
+
+    // Validate prayer/iqama time strings map
+    function isValidTimeMap(timeMap, allowedKeys) {
+      return timeMap is map &&
+             timeMap.keys().hasOnly(allowedKeys) &&
+             (!('fajr' in timeMap) || (timeMap.fajr is string && timeMap.fajr.size() <= 20)) &&
+             (!('sunrise' in timeMap) || (timeMap.sunrise is string && timeMap.sunrise.size() <= 20)) &&
+             (!('dhuhr' in timeMap) || (timeMap.dhuhr is string && timeMap.dhuhr.size() <= 20)) &&
+             (!('asr' in timeMap) || (timeMap.asr is string && timeMap.asr.size() <= 20)) &&
+             (!('maghrib' in timeMap) || (timeMap.maghrib is string && timeMap.maghrib.size() <= 20)) &&
+             (!('isha' in timeMap) || (timeMap.isha is string && timeMap.isha.size() <= 20));
+    }
+
+    // Validate optional non-negative integer counter
+    function isValidCounterField(data, field) {
+      return !(field in data) ||
+             (data[field] is int && data[field] >= 0 && data[field] <= 1000000);
+    }
+
+    // Validate atomic +1 increment (or unchanged) on counter update
+    function isValidCounterStep(field) {
+      return !(field in request.resource.data) ||
+             (
+               !(field in resource.data)
+                 ? (request.resource.data[field] is int &&
+                    request.resource.data[field] >= 0 &&
+                    request.resource.data[field] <= 1)
+                 : (request.resource.data[field] is int &&
+                    request.resource.data[field] >= resource.data[field] &&
+                    request.resource.data[field] <= resource.data[field] + 1)
+             );
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidMosque(data) {
+      return hasRequiredFields([
+               'nameAr',
+               'address',
+               'latitude',
+               'longitude',
+               'status',
+               'photoBase64',
+               'addedByUid'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'nameAr',
+               'nameEn',
+               'neighborhood',
+               'address',
+               'latitude',
+               'longitude',
+               'status',
+               'photoBase64',
+               'addedByUid',
+               'facilities',
+               'prayerTimes',
+               'iqamaTimes',
+               'description',
+               'phone',
+               'communityConfirmations',
+               'negativeReportsCount',
+               'positiveReviewsCount',
+               'negativeReviewsCount',
+               'lastVerified',
+               'createdAt'
+             ]) &&
+             validStringLength(data, 'nameAr', 1, 150) &&
+             validStringLength(data, 'address', 0, 300) &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.status is string && data.status in ['unverified', 'verified', 'flagged'] &&
+             validStringLength(data, 'photoBase64', 101, 450000) &&
+             validStringLength(data, 'addedByUid', 1, 128) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidOptionalString(data, 'nameEn', 0, 150) &&
+             isValidOptionalString(data, 'neighborhood', 0, 150) &&
+             isValidOptionalNullableString(data, 'description', 0, 1000) &&
+             isValidOptionalNullableString(data, 'phone', 0, 30) &&
+             (!('facilities' in data) || isValidFacilities(data.facilities)) &&
+             (!('prayerTimes' in data) || isValidTimeMap(data.prayerTimes, ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'])) &&
+             (!('iqamaTimes' in data) || isValidTimeMap(data.iqamaTimes, ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'])) &&
+             isValidCounterField(data, 'communityConfirmations') &&
+             isValidCounterField(data, 'negativeReportsCount') &&
+             isValidCounterField(data, 'positiveReviewsCount') &&
+             isValidCounterField(data, 'negativeReviewsCount') &&
+             (!('lastVerified' in data) || data.lastVerified == null || data.lastVerified is timestamp) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidReview(data, mosqueId) {
+      return hasRequiredFields([
+               'authorUid',
+               'authorName',
+               'isPositive',
+               'rating',
+               'comment',
+               'photoBase64'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'mosqueId',
+               'authorUid',
+               'authorName',
+               'isPositive',
+               'rating',
+               'comment',
+               'photoBase64',
+               'createdAt'
+             ]) &&
+             validStringLength(data, 'authorUid', 1, 128) &&
+             validStringLength(data, 'authorName', 2, 100) &&
+             data.isPositive is bool &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             validStringLength(data, 'comment', 1, 1000) &&
+             validStringLength(data, 'photoBase64', 101, 450000) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             (!('mosqueId' in data) || (data.mosqueId is string && data.mosqueId == mosqueId)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidCommunityActivity(data) {
+      return hasRequiredFields([
+               'contributorUid',
+               'mosqueName',
+               'contributorName'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'contributorUid',
+               'contributorName',
+               'type',
+               'mosqueName',
+               'mosqueId',
+               'neighborhood',
+               'timeAgo',
+               'pointsEarned',
+               'statusLabel',
+               'isPending',
+               'createdAt'
+             ]) &&
+             validStringLength(data, 'contributorUid', 1, 128) &&
+             validStringLength(data, 'mosqueName', 1, 150) &&
+             validStringLength(data, 'contributorName', 1, 100) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidOptionalString(data, 'type', 1, 50) &&
+             isValidOptionalString(data, 'mosqueId', 1, 128) &&
+             isValidOptionalString(data, 'neighborhood', 0, 150) &&
+             isValidOptionalString(data, 'timeAgo', 0, 50) &&
+             (!('pointsEarned' in data) || data.pointsEarned == null || (data.pointsEarned is int && data.pointsEarned >= 0 && data.pointsEarned <= 1000)) &&
+             isValidOptionalNullableString(data, 'statusLabel', 0, 50) &&
+             (!('isPending' in data) || data.isPending is bool) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidEditSuggestion(data) {
+      return hasRequiredFields([
+               'authorUid',
+               'note'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'authorUid',
+               'mosqueId',
+               'mosqueName',
+               'note',
+               'status',
+               'createdAt'
+             ]) &&
+             validStringLength(data, 'authorUid', 1, 128) &&
+             validStringLength(data, 'note', 1, 1000) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidOptionalString(data, 'mosqueId', 1, 128) &&
+             isValidOptionalString(data, 'mosqueName', 1, 150) &&
+             (!('status' in data) || (data.status is string && data.status == 'pending')) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Mosques collection: public read, authenticated create & constrained community updates
+    match /mosques/{mosqueId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+                       isValidMosque(request.resource.data) &&
+                       uidUnchanged('addedByUid') &&
+                       request.resource.data.status in ['unverified', 'verified'];
+
+      allow update: if isAuthenticated() &&
+                       isValidMosque(request.resource.data) &&
+                       uidNotModified('addedByUid') &&
+                       areImmutableFieldsUnchanged([
+                         'id',
+                         'nameAr',
+                         'nameEn',
+                         'neighborhood',
+                         'address',
+                         'latitude',
+                         'longitude',
+                         'photoBase64',
+                         'addedByUid',
+                         'prayerTimes',
+                         'iqamaTimes',
+                         'description',
+                         'phone',
+                         'createdAt'
+                       ]) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'communityConfirmations',
+                         'negativeReportsCount',
+                         'positiveReviewsCount',
+                         'negativeReviewsCount',
+                         'status',
+                         'lastVerified',
+                         'facilities'
+                       ]) &&
+                       isValidCounterStep('communityConfirmations') &&
+                       isValidCounterStep('negativeReportsCount') &&
+                       isValidCounterStep('positiveReviewsCount') &&
+                       isValidCounterStep('negativeReviewsCount');
+
+      allow delete: if false;
+
+      // Mosque reviews subcollection: public read, authenticated create with mandatory photo
+      match /reviews/{reviewId} {
+        allow read: if true;
+
+        allow create: if isAuthenticated() &&
+                         exists(/databases/$(database)/documents/mosques/$(mosqueId)) &&
+                         isValidReview(request.resource.data, mosqueId) &&
+                         uidUnchanged('authorUid');
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Community activities feed: public read, authenticated create by contributor
+    match /community_activities/{activityId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+                       isValidCommunityActivity(request.resource.data) &&
+                       uidUnchanged('contributorUid');
+
+      allow update, delete: if false;
+    }
+
+    // Edit suggestions: authenticated read & create by author
+    match /edit_suggestions/{suggestionId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+                       isValidEditSuggestion(request.resource.data) &&
+                       uidUnchanged('authorUid');
+
+      allow update, delete: if false;
+    }
+
+    // Default deny for all other collections and documents
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
