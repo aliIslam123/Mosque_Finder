@@ -41,7 +41,7 @@ jobs:
       - name: 📋 Prepare APK File
         run: |
           mkdir -p release-output
-          cp build/app/outputs/flutter-apk/app-release.apk release-output/Mosque_Finder_v1.2.apk
+          cp build/app/outputs/flutter-apk/app-release.apk release-output/Mosque_Finder_v1.3.apk
           cp build/app/outputs/flutter-apk/app-release.apk release-output/Mosque_Finder.apk
           ls -la release-output
 
@@ -49,29 +49,31 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mosque_Finder_APK
-          path: release-output/Mosque_Finder_v1.2.apk
+          path: release-output/Mosque_Finder_v1.3.apk
 
       - name: 🏷️ Create Release & Attach APK
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: v1.2.0
-          name: Mosque Finder v1.2.0 (Android APK - Firebase Live)
+          tag_name: v1.3.0
+          name: Mosque Finder v1.3.0 (Live Map + GPS + Firebase)
           body: |
-            ## 🕌 مستكشف المساجد - Mosque Finder v1.2.0 (Firebase Live)
+            ## 🕌 مستكشف المساجد - Mosque Finder v1.3.0 (Live Map + GPS)
 
-            نسخة APK الرسمية المحدثة والمرتبطة بقاعدة بيانات Firebase السحابية المباشرة.
+            نسخة APK الرسمية المحدثة مع الخريطة التفاعلية الحية والـ GPS الفعلي وقاعدة بيانات Firebase.
 
-            ### 🆕 الجديد في هذا التحديث (v1.2.0):
-            - 🔥 **ربط كامل بقاعدة بيانات Firebase (Cloud Firestore)**: جميع المساجد والتقييمات والصور والأنشطة المجتمعية تُحفظ سحابياً وتظهر فوراً لجميع مستخدمي التطبيق.
-            - 📸 **إلزامية الصورة المرفقة**: يشترط إرفاق صورة حقيقية (من الكاميرا أو المعرض) لإضافة أي مسجد جديد أو نشر أي تقييم إيجابي أو سلبي أو بلاغ.
-            - ⭐ **نظام التقييمات والمراجعات المصوّرة**: عرض تقييمات وصور المصلين داخل صفحة كل مسجد مع إمكانية تكبير الصور.
-            - 🗺️ **شاشة إضافة مسجد متكاملة (`/add-mosque`)** + **شاشة المفضلة (`/favorites`)** + **شاشة التنبيهات الحية (`/notifications`)**.
-            - 🛠️ **إصلاحات منطقية شاملة**: مزامنة الخريطة والقائمة والمجتمع في مصدر واحد، حساب الصلاة القادمة ديناميكياً، منع تكرار التأكيد لنفس المستخدم، وحساب إحصائيات البروفايل الفعلية.
+            ### 🆕 الجديد في هذا التحديث (v1.3.0):
+            - 🗺️ **خريطة تفاعلية حقيقية بالكامل (OpenStreetMap)** بدلاً من الخريطة التجريبية مع تبديل طبقات الخريطة (أنيقة / شوارع / ليلية).
+            - 📍 **تتبع GPS فعلي مع كافة الصلاحيات**: تحديد موقع المستخدم بدقة وتحديث مسافات المساجد تلقائياً.
+            - 🎨 **تمييز ذكي بالألوان على الخريطة**:
+              - 🔵 **أزرق**: المساجد الموجودة بالفعل على الخريطة العالمية حول موقعك.
+              - 🟢 **أخضر زمردي**: المساجد الموثّقة المضافة عبر التطبيق (Firebase).
+              - 🟡 **أصفر**: المساجد المضافة حديثاً قيد التحقق المجتمعي.
+            - 🧭 **الاتجاهات المباشرة**: فتح المسار الفعلي عبر تطبيق الخرائط للوصول إلى أي مسجد.
           draft: false
           prerelease: false
           files: |
-            release-output/Mosque_Finder_v1.2.apk
+            release-output/Mosque_Finder_v1.3.apk
             release-output/Mosque_Finder.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,7 +1,6 @@
 // lib/features/nearby/providers/nearby_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/mosque_model.dart';
-import '../../../data/datasources/local/mock_mosque_datasource.dart';
 import '../../mosques/providers/mosques_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 
@@ -55,8 +54,7 @@ class NearbyNotifier extends Notifier<NearbyState> {
   @override
   NearbyState build() {
     final settings = ref.watch(settingsProvider);
-    final all = ref.watch(mosquesStreamProvider).valueOrNull ??
-        MockMosqueDataSource.getAll();
+    final all = ref.watch(combinedMosquesProvider);
     final radius = _overrideRadius ?? settings.radiusInMeters;
     final filtered = _applyFilters(all, _statusFilter, _searchQuery, radius);
     return NearbyState(

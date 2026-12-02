@@ -1,7 +1,6 @@
 // lib/features/home/providers/home_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/mosque_model.dart';
-import '../../../data/datasources/local/mock_mosque_datasource.dart';
 import '../../mosques/providers/mosques_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 
@@ -43,8 +42,7 @@ class HomeNotifier extends Notifier<HomeState> {
   @override
   HomeState build() {
     final settings = ref.watch(settingsProvider);
-    final all = ref.watch(mosquesStreamProvider).valueOrNull ??
-        MockMosqueDataSource.getAll();
+    final all = ref.watch(combinedMosquesProvider);
     final radius = _overrideRadius ?? settings.radiusInMeters;
     final nearby = _filterByRadius(all, radius);
     return HomeState(
@@ -57,11 +55,11 @@ class HomeNotifier extends Notifier<HomeState> {
   List<MosqueModel> _filterByRadius(List<MosqueModel> all, double radius) {
     final list = all.where((m) => m.distance <= radius).toList()
       ..sort((a, b) => a.distance.compareTo(b.distance));
-    // If none in strict radius (e.g. user is far from Cairo seed), show nearest 5
+    // If none in strict radius, show nearest 10 so user always sees mosques
     if (list.isEmpty && all.isNotEmpty) {
       final sorted = List<MosqueModel>.from(all)
         ..sort((a, b) => a.distance.compareTo(b.distance));
-      return sorted.take(5).toList();
+      return sorted.take(10).toList();
     }
     return list;
   }
@@ -72,8 +70,7 @@ class HomeNotifier extends Notifier<HomeState> {
 
   void setRadius(double meters) {
     _overrideRadius = meters;
-    final all = ref.read(mosquesStreamProvider).valueOrNull ??
-        MockMosqueDataSource.getAll();
+    final all = ref.read(combinedMosquesProvider);
     final nearby = _filterByRadius(all, meters);
     state = state.copyWith(
       nearbyMosques: nearby,

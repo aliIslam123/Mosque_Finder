@@ -3,13 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
 import '../../shared/widgets/app_bar_widget.dart';
 import '../../shared/widgets/status_badge.dart';
-import '../../shared/widgets/toast_widget.dart';
 import '../settings/providers/settings_provider.dart';
+import '../../data/models/mosque_model.dart';
 import '../../data/models/settings_model.dart';
 import 'providers/home_provider.dart';
 import 'widgets/map_view.dart';
@@ -99,7 +100,34 @@ class _BottomMosqueCard extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        StatusBadge(status: mosque.status, small: true),
+                        Row(
+                          children: [
+                            StatusBadge(status: mosque.status, small: true),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: mosque.source == MosqueSource.mapPlace
+                                    ? const Color(0xFF1D6FE8).withAlpha(24)
+                                    : AppColors.primaryMuted,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                mosque.source == MosqueSource.mapPlace
+                                    ? (isArabic ? 'مسجد على الخريطة' : 'Map Place')
+                                    : (isArabic ? 'مضاف بالتطبيق' : 'App Mosque'),
+                                style: AppTextStyles.labelSm.copyWith(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: mosque.source == MosqueSource.mapPlace
+                                      ? const Color(0xFF1D6FE8)
+                                      : AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           mosque.nameAr,
@@ -162,13 +190,15 @@ class _BottomMosqueCard extends ConsumerWidget {
                       label: isArabic ? 'الاتجاهات' : 'Directions',
                       icon: Icons.navigation_outlined,
                       isPrimary: true,
-                      onTap: () => showAppToast(
-                        context,
-                        isArabic
-                            ? 'جاري فتح مسار الملاحة لأقرب بوابة للمسجد...'
-                            : 'Opening navigation...',
-                        icon: Icons.navigation,
-                      ),
+                      onTap: () async {
+                        final uri = Uri.parse(
+                          'https://www.google.com/maps/dir/?api=1&destination=${mosque.latitude},${mosque.longitude}',
+                        );
+                        await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),

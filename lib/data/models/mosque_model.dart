@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 enum MosqueStatus { verified, unverified, flagged }
 
+enum MosqueSource { appCommunity, mapPlace }
+
 class MosqueFacilities {
   final bool womenPrayerArea;
   final bool wuduFacilities;
@@ -144,6 +146,7 @@ class MosqueModel {
   final double latitude;
   final double longitude;
   final MosqueStatus status;
+  final MosqueSource source;
   final MosqueFacilities facilities;
   final PrayerTimes prayerTimes;
   final IqamaTimes iqamaTimes;
@@ -169,6 +172,7 @@ class MosqueModel {
     required this.latitude,
     required this.longitude,
     required this.status,
+    this.source = MosqueSource.appCommunity,
     required this.facilities,
     required this.prayerTimes,
     required this.iqamaTimes,
@@ -255,6 +259,7 @@ class MosqueModel {
       latitude: latitude,
       longitude: longitude,
       status: status ?? this.status,
+      source: source,
       facilities: facilities,
       prayerTimes: prayerTimes,
       iqamaTimes: iqamaTimes,

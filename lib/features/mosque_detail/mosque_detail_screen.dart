@@ -53,9 +53,9 @@ class _MosqueDetailScreenState extends ConsumerState<MosqueDetailScreen> {
     final settings = ref.watch(settingsProvider);
     final isArabic = settings.language == AppLanguage.arabic;
 
-    // Sync with live Firestore mosque list
-    final liveMosques = ref.watch(mosquesStreamProvider).valueOrNull;
-    if (liveMosques != null && liveMosques.isNotEmpty) {
+    // Sync with combined live mosques (Firebase + Map Places)
+    final liveMosques = ref.watch(combinedMosquesProvider);
+    if (liveMosques.isNotEmpty) {
       final match = liveMosques.where((m) => m.id == widget.mosqueId);
       if (match.isNotEmpty) {
         _mosque = match.first;
