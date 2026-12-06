@@ -58,7 +58,10 @@ class FirestoreMosqueDataSource {
     }
     return _mosquesRef.snapshots().map((snapshot) {
       if (snapshot.docs.isEmpty) {
-        return MockMosqueDataSource.getAll();
+        return MockMosqueDataSource.getAll(
+          userLat: userLat,
+          userLng: userLng,
+        );
       }
       return snapshot.docs
           .map((doc) => MosqueModel.fromFirestore(
@@ -153,6 +156,22 @@ class FirestoreMosqueDataSource {
     }
 
     final mosqueRef = _mosquesRef.doc(mosque.id);
+    final mosqueSnap = await mosqueRef.get();
+
+    // If this is a real OSM mosque not yet stored in Firestore, promote it first
+    // so reviews and community counters persist in Firestore.
+    if (!mosqueSnap.exists) {
+      final promotedData = mosque
+          .copyWith(
+            photoBase64: photoBase64,
+            status: mosque.status == MosqueStatus.flagged
+                ? MosqueStatus.unverified
+                : mosque.status,
+          )
+          .toFirestore(uid: uid);
+      await mosqueRef.set(promotedData);
+    }
+
     final reviewRef = mosqueRef.collection('reviews').doc();
 
     final review = MosqueReviewModel(

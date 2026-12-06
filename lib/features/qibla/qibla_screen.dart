@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sensors_plus/sensors_plus.dart';
-import 'package:geolocator/geolocator.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
+import '../../core/services/location_service.dart';
 import '../../core/utils/qibla_utils.dart';
 import '../../shared/widgets/app_bar_widget.dart';
 import '../../shared/widgets/toast_widget.dart';
@@ -80,33 +80,17 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
   }
 
   Future<void> _requestLiveLocation() async {
-    try {
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-
-      if (permission == LocationPermission.whileInUse ||
-          permission == LocationPermission.always) {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 5),
-          ),
-        );
-
-        if (mounted) {
-          setState(() {
-            _userLat = pos.latitude;
-            _userLng = pos.longitude;
-            _isLiveLocation = true;
-            _qiblaBearing = QiblaUtils.calculateQibla(pos.latitude, pos.longitude);
-            _locationName = '${pos.latitude.toStringAsFixed(2)}° N, ${pos.longitude.toStringAsFixed(2)}° E';
-          });
-        }
-      }
-    } catch (_) {
-      // Fallback seamlessly to Cairo coordinates
+    final res = await LocationService.getCurrentLocation();
+    final pos = res.position;
+    if (mounted && pos != null) {
+      setState(() {
+        _userLat = pos.latitude;
+        _userLng = pos.longitude;
+        _isLiveLocation = true;
+        _qiblaBearing = QiblaUtils.calculateQibla(pos.latitude, pos.longitude);
+        _locationName =
+            '${pos.latitude.toStringAsFixed(2)}° N, ${pos.longitude.toStringAsFixed(2)}° E';
+      });
     }
   }
 

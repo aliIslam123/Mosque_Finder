@@ -1,12 +1,12 @@
 // lib/features/community/add_mosque_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
 import '../../core/services/firebase_service.dart';
+import '../../core/services/location_service.dart';
 import '../../data/models/mosque_model.dart';
 import '../../data/models/settings_model.dart';
 import '../../shared/widgets/photo_picker_field.dart';
@@ -63,27 +63,14 @@ class _AddMosqueScreenState extends ConsumerState<AddMosqueScreen> {
   Future<void> _fetchGps() async {
     setState(() => _loadingGps = true);
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+      final res = await LocationService.getCurrentLocation();
+      if (mounted && res.position != null) {
+        setState(() {
+          _lat = res.position!.latitude;
+          _lng = res.position!.longitude;
+          _hasLiveGps = true;
+        });
       }
-      if (permission == LocationPermission.whileInUse ||
-          permission == LocationPermission.always) {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 6),
-          ),
-        );
-        if (mounted) {
-          setState(() {
-            _lat = pos.latitude;
-            _lng = pos.longitude;
-            _hasLiveGps = true;
-          });
-        }
-      }
-    } catch (_) {
     } finally {
       if (mounted) setState(() => _loadingGps = false);
     }

@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
+import '../../core/services/location_service.dart';
 import '../../shared/widgets/app_bar_widget.dart';
 import '../../shared/widgets/empty_state_widget.dart';
 import '../../shared/widgets/toast_widget.dart';
 import '../../data/models/mosque_model.dart';
 import '../../data/models/settings_model.dart';
+import '../mosques/providers/mosques_provider.dart';
 import '../settings/providers/settings_provider.dart';
 import 'providers/nearby_provider.dart';
 import 'widgets/mosque_list_card.dart';
@@ -360,16 +362,27 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
                   width: double.infinity,
                   height: 48,
                   child: ElevatedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
+                      final current = ref.read(locationResultProvider).valueOrNull;
+                      if (current?.needsGpsEnabled == true) {
+                        await LocationService.openLocationSettings();
+                      } else if (current?.status ==
+                          LocationStatus.permissionDeniedForever) {
+                        await LocationService.openAppSettings();
+                      }
+                      ref.invalidate(locationResultProvider);
+                      ref.invalidate(userLocationProvider);
+                      ref.invalidate(osmMosquesProvider);
                       ref
                           .read(nearbyProvider.notifier)
                           .setView(NearbyView.list);
+                      if (!mounted) return;
                       showAppToast(
                         context,
                         isArabic
-                            ? 'تم تفعيل الموقع بنجاح'
-                            : 'Location enabled successfully',
-                        icon: Icons.check_circle_outline,
+                            ? 'جاري تحديث الموقع والمساجد القريبة...'
+                            : 'Updating GPS & nearby mosques...',
+                        icon: Icons.my_location_rounded,
                       );
                     },
                     icon: const Icon(Icons.my_location_rounded, size: 18),
@@ -412,25 +425,35 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          itemCount: mosques.length,
-          itemBuilder: (context, index) {
-            final mosque = mosques[index];
-            return MosqueListCard(mosque: mosque)
-                .animate()
-                .fadeIn(
-                  delay: (index * 60).ms,
-                  duration: 300.ms,
-                )
-                .slideY(
-                  begin: 0.1,
-                  end: 0,
-                  delay: (index * 60).ms,
-                  duration: 300.ms,
-                  curve: Curves.easeOutCubic,
-                );
+        return RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: () async {
+            ref.invalidate(locationResultProvider);
+            ref.invalidate(userLocationProvider);
+            ref.invalidate(osmMosquesProvider);
+            await ref.read(osmMosquesProvider.future);
           },
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            itemCount: mosques.length,
+            itemBuilder: (context, index) {
+              final mosque = mosques[index];
+              return MosqueListCard(mosque: mosque)
+                  .animate()
+                  .fadeIn(
+                    delay: (index * 60).ms,
+                    duration: 300.ms,
+                  )
+                  .slideY(
+                    begin: 0.1,
+                    end: 0,
+                    delay: (index * 60).ms,
+                    duration: 300.ms,
+                    curve: Curves.easeOutCubic,
+                  );
+            },
+          ),
         );
     }
   }

@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/constants/app_typography.dart';
-import '../../data/datasources/local/mock_mosque_datasource.dart';
 import '../../data/models/settings_model.dart';
 import '../../shared/widgets/empty_state_widget.dart';
 import '../mosques/providers/mosques_provider.dart';
@@ -19,8 +18,7 @@ class FavoritesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final isArabic = settings.language == AppLanguage.arabic;
-    final allMosques = ref.watch(mosquesStreamProvider).valueOrNull ??
-        MockMosqueDataSource.getAll();
+    final allMosques = ref.watch(combinedMosquesProvider);
 
     final favMosques = allMosques
         .where((m) => settings.favoriteMosqueIds.contains(m.id))

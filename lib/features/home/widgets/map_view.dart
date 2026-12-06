@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/services/location_service.dart';
 import '../../../data/models/mosque_model.dart';
 import '../../../data/models/settings_model.dart';
 import '../../../shared/widgets/toast_widget.dart';
@@ -50,15 +51,27 @@ class _MapViewState extends ConsumerState<MapView>
     super.dispose();
   }
 
-  void _recenterToUser(LatLng center, bool isArabic) {
+  Future<void> _recenterToUser(
+    LatLng center,
+    bool isArabic,
+    LocationResult? locResult,
+  ) async {
+    if (locResult?.needsGpsEnabled == true) {
+      await LocationService.openLocationSettings();
+    } else if (locResult?.status == LocationStatus.permissionDeniedForever) {
+      await LocationService.openAppSettings();
+    }
+    ref.invalidate(locationResultProvider);
     ref.invalidate(userLocationProvider);
     ref.invalidate(osmMosquesProvider);
+    _centeredOnceOnGps = false;
     _mapController.move(center, 15.5);
+    if (!mounted) return;
     showAppToast(
       context,
       isArabic
-          ? 'تم التمركز حول موقعك الحالي وتحديث المساجد'
-          : 'Centered on your live GPS & refreshed mosques',
+          ? 'جاري تحديد موقعك الحالي وتحديث المساجد...'
+          : 'Locating your GPS & refreshing mosques...',
       icon: Icons.my_location,
     );
   }
@@ -67,6 +80,7 @@ class _MapViewState extends ConsumerState<MapView>
   Widget build(BuildContext context) {
     final homeState = ref.watch(homeProvider);
     final settings = ref.watch(settingsProvider);
+    final locResult = ref.watch(locationResultProvider).valueOrNull;
     final userPos = ref.watch(userLocationProvider).valueOrNull;
     final isArabic = settings.language == AppLanguage.arabic;
 
@@ -165,7 +179,7 @@ class _MapViewState extends ConsumerState<MapView>
               _MapFab(
                 icon: Icons.my_location,
                 color: AppColors.primary,
-                onTap: () => _recenterToUser(userLatLng, isArabic),
+                onTap: () => _recenterToUser(userLatLng, isArabic, locResult),
               ),
               const SizedBox(height: AppSpacing.sm),
               _MapFab(
@@ -207,6 +221,65 @@ class _MapViewState extends ConsumerState<MapView>
           right: AppSpacing.md,
           child: _MapTopBar(isArabic: isArabic),
         ),
+
+        if (locResult != null &&
+            (locResult.needsGpsEnabled || locResult.needsPermission))
+          Positioned(
+            top: AppSpacing.appBarHeight +
+                AppSpacing.md +
+                10 +
+                44 +
+                AppSpacing.sm +
+                44 +
+                AppSpacing.md +
+                96,
+            left: AppSpacing.md,
+            right: AppSpacing.md,
+            child: Center(
+              child: GestureDetector(
+                onTap: () => _recenterToUser(userLatLng, isArabic, locResult),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.error,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.error.withAlpha(60),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.location_off_rounded,
+                          size: 16, color: Colors.white),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          locResult.needsGpsEnabled
+                              ? (isArabic
+                                  ? 'خدمة الموقع مغلقة — اضغط لتفعيل GPS'
+                                  : 'GPS is off — Tap to enable')
+                              : (isArabic
+                                  ? 'صلاحية الموقع مرفوضة — اضغط للتفعيل'
+                                  : 'Location denied — Tap to grant'),
+                          style: AppTextStyles.labelSm.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
 
         // ── Distinct Color Legend Pill ─────────────────────────────────
         Positioned(

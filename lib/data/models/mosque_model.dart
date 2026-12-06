@@ -329,6 +329,9 @@ class MosqueModel {
       latitude: lat,
       longitude: lng,
       status: _parseStatus(data['status'] as String?),
+      source: doc.id.startsWith('osm_')
+          ? MosqueSource.mapPlace
+          : MosqueSource.appCommunity,
       facilities:
           MosqueFacilities.fromMap(data['facilities'] as Map<String, dynamic>?),
       prayerTimes:
@@ -382,5 +385,68 @@ class MosqueModel {
       if (lastVerified != null)
         'lastVerified': Timestamp.fromDate(lastVerified!),
     };
+  }
+
+  Map<String, dynamic> toCacheJson() {
+    return {
+      'id': id,
+      'nameAr': nameAr,
+      'nameEn': nameEn,
+      'neighborhood': neighborhood,
+      'address': address,
+      'latitude': latitude,
+      'longitude': longitude,
+      'status': status.name,
+      'source': source.name,
+      'facilities': facilities.toMap(),
+      'prayerTimes': prayerTimes.toMap(),
+      'iqamaTimes': iqamaTimes.toMap(),
+      if (description != null) 'description': description,
+      if (phone != null) 'phone': phone,
+      'communityConfirmations': communityConfirmations,
+      'negativeReportsCount': negativeReportsCount,
+      'positiveReviewsCount': positiveReviewsCount,
+      'negativeReviewsCount': negativeReviewsCount,
+    };
+  }
+
+  factory MosqueModel.fromCacheJson(
+    Map<String, dynamic> data, {
+    required double userLat,
+    required double userLng,
+  }) {
+    final lat = (data['latitude'] as num?)?.toDouble() ?? 29.9600;
+    final lng = (data['longitude'] as num?)?.toDouble() ?? 31.2500;
+    final id = data['id'] as String? ?? '';
+    return MosqueModel(
+      id: id,
+      nameAr: data['nameAr'] as String? ?? '',
+      nameEn: data['nameEn'] as String? ?? '',
+      neighborhood: data['neighborhood'] as String? ?? '',
+      address: data['address'] as String? ?? '',
+      distance: calculateDistanceMeters(userLat, userLng, lat, lng),
+      latitude: lat,
+      longitude: lng,
+      status: _parseStatus(data['status'] as String?),
+      source: data['source'] == 'mapPlace' || id.startsWith('osm_')
+          ? MosqueSource.mapPlace
+          : MosqueSource.appCommunity,
+      facilities:
+          MosqueFacilities.fromMap(data['facilities'] as Map<String, dynamic>?),
+      prayerTimes:
+          PrayerTimes.fromMap(data['prayerTimes'] as Map<String, dynamic>?),
+      iqamaTimes:
+          IqamaTimes.fromMap(data['iqamaTimes'] as Map<String, dynamic>?),
+      description: data['description'] as String?,
+      phone: data['phone'] as String?,
+      communityConfirmations:
+          (data['communityConfirmations'] as num?)?.toInt() ?? 0,
+      negativeReportsCount:
+          (data['negativeReportsCount'] as num?)?.toInt() ?? 0,
+      positiveReviewsCount:
+          (data['positiveReviewsCount'] as num?)?.toInt() ?? 0,
+      negativeReviewsCount:
+          (data['negativeReviewsCount'] as num?)?.toInt() ?? 0,
+    );
   }
 }

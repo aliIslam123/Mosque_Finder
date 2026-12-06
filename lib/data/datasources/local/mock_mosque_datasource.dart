@@ -365,7 +365,20 @@ class MockMosqueDataSource {
     ),
   ];
 
-  static List<MosqueModel> getAll() => mosques;
+  static List<MosqueModel> getAll({double? userLat, double? userLng}) {
+    if (userLat == null || userLng == null) return mosques;
+    return mosques
+        .map((m) => m.copyWith(
+              distance: MosqueModel.calculateDistanceMeters(
+                userLat,
+                userLng,
+                m.latitude,
+                m.longitude,
+              ),
+            ))
+        .toList()
+      ..sort((a, b) => a.distance.compareTo(b.distance));
+  }
 
   static List<MosqueModel> getByStatus(MosqueStatus status) =>
       mosques.where((m) => m.status == status).toList();
