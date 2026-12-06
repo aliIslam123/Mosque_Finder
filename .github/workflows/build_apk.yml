@@ -41,7 +41,7 @@ jobs:
       - name: 📋 Prepare APK File
         run: |
           mkdir -p release-output
-          cp build/app/outputs/flutter-apk/app-release.apk release-output/Mosque_Finder_v1.3.apk
+          cp build/app/outputs/flutter-apk/app-release.apk release-output/Mosque_Finder_v1.4.apk
           cp build/app/outputs/flutter-apk/app-release.apk release-output/Mosque_Finder.apk
           ls -la release-output
 
@@ -49,31 +49,29 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mosque_Finder_APK
-          path: release-output/Mosque_Finder_v1.3.apk
+          path: release-output/Mosque_Finder_v1.4.apk
 
       - name: 🏷️ Create Release & Attach APK
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: v1.3.0
-          name: Mosque Finder v1.3.0 (Live Map + GPS + Firebase)
+          tag_name: v1.4.0
+          name: Mosque Finder v1.4.0 (Google Maps + Nearest Mosque + Live GPS)
           body: |
-            ## 🕌 مستكشف المساجد - Mosque Finder v1.3.0 (Live Map + GPS)
+            ## 🕌 مستكشف المساجد - Mosque Finder v1.4.0
 
-            نسخة APK الرسمية المحدثة مع الخريطة التفاعلية الحية والـ GPS الفعلي وقاعدة بيانات Firebase.
+            نسخة APK الرسمية المحدثة والمجهزة للاستخدام الفعلي على أرض الواقع.
 
-            ### 🆕 الجديد في هذا التحديث (v1.3.0):
-            - 🗺️ **خريطة تفاعلية حقيقية بالكامل (OpenStreetMap)** بدلاً من الخريطة التجريبية مع تبديل طبقات الخريطة (أنيقة / شوارع / ليلية).
-            - 📍 **تتبع GPS فعلي مع كافة الصلاحيات**: تحديد موقع المستخدم بدقة وتحديث مسافات المساجد تلقائياً.
-            - 🎨 **تمييز ذكي بالألوان على الخريطة**:
-              - 🔵 **أزرق**: المساجد الموجودة بالفعل على الخريطة العالمية حول موقعك.
-              - 🟢 **أخضر زمردي**: المساجد الموثّقة المضافة عبر التطبيق (Firebase).
-              - 🟡 **أصفر**: المساجد المضافة حديثاً قيد التحقق المجتمعي.
-            - 🧭 **الاتجاهات المباشرة**: فتح المسار الفعلي عبر تطبيق الخرائط للوصول إلى أي مسجد.
+            ### 🆕 الجديد في هذا التحديث (v1.4.0):
+            - 🗺️ **خرائط Google بالعربية + القمر الصناعي**: واجهة خريطة نظيفة وعملية مع التبديل بين الشوارع، القمر الصناعي، OpenStreetMap، والوضع الليلي.
+            - 🎯 **زر البحث عن أقرب مسجد**: بحث وفلترة فعلية تشمل المساجد الحقيقية على الخريطة (🔵) ومساجد المجتمع (🟢/🟡) وتحديد الأقرب تلقائياً.
+            - ⚡ **جلب فوري للمساجد الحقيقية**: دمج محرك Photon مع Overpass API مع التخزين المؤقت للعمل دون إنترنت.
+            - 🕰️ **مواقيت صلاة فلكية دقيقة**: حساب تلقائي لمواقيت الصلاة والإقامة حسب إحداثيات كل مسجد.
+            - 📍 **تتبع GPS محسن**: معالجة الصلاحيات والتنبيه عند إغلاق الموقع والتحديث التلقائي أثناء الحركة.
           draft: false
           prerelease: false
           files: |
-            release-output/Mosque_Finder_v1.3.apk
+            release-output/Mosque_Finder_v1.4.apk
             release-output/Mosque_Finder.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
