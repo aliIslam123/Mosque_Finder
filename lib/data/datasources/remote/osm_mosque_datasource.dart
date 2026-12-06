@@ -16,36 +16,180 @@ class OsmMosqueDataSource {
   static const _cacheKey = 'osm_cached_mosques_v1';
   static const _cacheMetaKey = 'osm_cached_meta_v1';
 
-  /// Fetches real existing mosques around [lat], [lng] from OpenStreetMap.
-  /// Automatically expands radius if nothing is found nearby, tries mirror
-  /// endpoints on failure, and caches results locally for offline use.
+  /// Fetches real existing mosques around [lat], [lng] from BOTH:
+  /// 1. Fast Photon POI search (returns in ~1s)
+  /// 2. OpenStreetMap Overpass API (comprehensive tags)
+  /// Merges, deduplicates, computes real prayer times, and caches locally.
   static Future<List<MosqueModel>> fetchNearbyMosques({
     required double lat,
     required double lng,
-    int radiusMeters = 3000,
+    int radiusMeters = 3500,
   }) async {
-    var mosques = await _queryOverpassWithMirrors(
-      lat: lat,
-      lng: lng,
-      radiusMeters: radiusMeters,
-    );
+    final results = await Future.wait([
+      _queryOverpassWithMirrors(
+        lat: lat,
+        lng: lng,
+        radiusMeters: radiusMeters,
+      ),
+      _queryPhotonNearby(
+        lat: lat,
+        lng: lng,
+        maxRadiusMeters: radiusMeters * 2,
+      ),
+    ]);
 
-    // Auto-expand search radius in sparse/rural areas
-    if (mosques.isEmpty && radiusMeters < 6000) {
-      mosques = await _queryOverpassWithMirrors(
+    final overpassList = results[0];
+    final photonList = results[1];
+
+    // Merge Overpass (richer tags) + Photon (fast & catches unlabeled/partial tags)
+    final merged = List<MosqueModel>.from(overpassList);
+    for (final pMosque in photonList) {
+      final isDuplicate = merged.any((existing) =>
+          MosqueModel.calculateDistanceMeters(
+            existing.latitude,
+            existing.longitude,
+            pMosque.latitude,
+            pMosque.longitude,
+          ) <
+          30);
+      if (!isDuplicate) {
+        merged.add(pMosque);
+      }
+    }
+
+    // Auto-expand Overpass if combined result is still sparse
+    if (merged.length < 3 && radiusMeters < 6000) {
+      final expanded = await _queryOverpassWithMirrors(
         lat: lat,
         lng: lng,
         radiusMeters: 6000,
       );
+      for (final m in expanded) {
+        final isDuplicate = merged.any((existing) =>
+            MosqueModel.calculateDistanceMeters(
+              existing.latitude,
+              existing.longitude,
+              m.latitude,
+              m.longitude,
+            ) <
+            30);
+        if (!isDuplicate) {
+          merged.add(m);
+        }
+      }
     }
 
-    if (mosques.isNotEmpty) {
-      await _saveToCache(lat: lat, lng: lng, mosques: mosques);
-      return mosques;
+    merged.sort((a, b) => a.distance.compareTo(b.distance));
+
+    if (merged.isNotEmpty) {
+      await _saveToCache(lat: lat, lng: lng, mosques: merged);
+      return merged;
     }
 
     // Network failed or offline: return cached mosques with updated distances
     return loadCachedMosques(userLat: lat, userLng: lng);
+  }
+
+  /// Fast POI search via Photon (Komoot) — responds in ~1s with real mosques.
+  static Future<List<MosqueModel>> _queryPhotonNearby({
+    required double lat,
+    required double lng,
+    required int maxRadiusMeters,
+  }) async {
+    const queries = ['مسجد', 'جامع', 'mosque'];
+    final collected = <MosqueModel>[];
+    final seenIds = <String>{};
+
+    await Future.wait(queries.map((q) async {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/api/', {
+          'q': q,
+          'lat': lat.toString(),
+          'lon': lng.toString(),
+          'limit': '30',
+        });
+        final response = await http.get(
+          uri,
+          headers: const {
+            'User-Agent': 'MosqueFinderApp/1.3.0',
+            'Accept': 'application/json',
+          },
+        ).timeout(const Duration(seconds: 6));
+
+        if (response.statusCode != 200) return;
+
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes))
+            as Map<String, dynamic>;
+        final features = decoded['features'] as List<dynamic>? ?? const [];
+
+        for (final raw in features) {
+          final f = raw as Map<String, dynamic>;
+          final geom = f['geometry'] as Map<String, dynamic>?;
+          final coords = geom?['coordinates'] as List<dynamic>?;
+          if (coords == null || coords.length < 2) continue;
+
+          final mLng = (coords[0] as num).toDouble();
+          final mLat = (coords[1] as num).toDouble();
+          final dist = MosqueModel.calculateDistanceMeters(lat, lng, mLat, mLng);
+          if (dist > maxRadiusMeters) continue;
+
+          final props = f['properties'] as Map<String, dynamic>? ?? const {};
+          final osmId = props['osm_id']?.toString() ?? '${mLat}_$mLng';
+          final id = 'osm_$osmId';
+          if (!seenIds.add(id)) continue;
+
+          final osmValue = (props['osm_value'] as String?) ?? '';
+          final osmKey = (props['osm_key'] as String?) ?? '';
+          final rawName = (props['name'] as String?)?.trim() ?? '';
+          final isMosqueLike = osmValue == 'place_of_worship' ||
+              osmValue == 'mosque' ||
+              osmKey == 'amenity' ||
+              rawName.contains('مسجد') ||
+              rawName.contains('جامع') ||
+              rawName.contains('زاوية') ||
+              rawName.toLowerCase().contains('mosque') ||
+              rawName.toLowerCase().contains('masjid');
+          if (!isMosqueLike) continue;
+
+          final street = props['street'] as String?;
+          final district = _firstNonEmpty([
+            props['district'] as String?,
+            props['locality'] as String?,
+            props['city'] as String?,
+          ]);
+          final addressParts = [
+            if (street != null && street.trim().isNotEmpty) street.trim(),
+            if (district != null && district.trim().isNotEmpty) district.trim(),
+          ];
+
+          collected.add(
+            MosqueModel(
+              id: id,
+              nameAr: rawName.isNotEmpty ? rawName : 'مسجد',
+              nameEn: rawName.isNotEmpty ? rawName : 'Mosque',
+              neighborhood: district ?? 'قريب منك',
+              address: addressParts.isNotEmpty
+                  ? addressParts.join('، ')
+                  : 'مسجد مسجل على الخريطة',
+              distance: dist,
+              latitude: mLat,
+              longitude: mLng,
+              status: MosqueStatus.verified,
+              source: MosqueSource.mapPlace,
+              facilities: const MosqueFacilities(wuduFacilities: true),
+              prayerTimes: PrayerTimesCalculator.calculate(lat: mLat, lng: mLng),
+              iqamaTimes: PrayerTimesCalculator.calculateIqama(lat: mLat, lng: mLng),
+              description:
+                  'مسجد حقيقي مسجل في بيانات الخرائط العالمية.',
+            ),
+          );
+        }
+      } catch (e) {
+        debugPrint('Photon ($q) error: $e');
+      }
+    }));
+
+    return collected;
   }
 
   static Future<List<MosqueModel>> _queryOverpassWithMirrors({
@@ -53,18 +197,15 @@ class OsmMosqueDataSource {
     required double lng,
     required int radiusMeters,
   }) async {
+    // Fast nwr query without slow regex so Overpass responds reliably
     final query = '''
-[out:json][timeout:15];
+[out:json][timeout:10];
 (
-  node["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$lat,$lng);
-  way["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$lat,$lng);
-  relation["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$lat,$lng);
-  node["building"="mosque"](around:$radiusMeters,$lat,$lng);
-  way["building"="mosque"](around:$radiusMeters,$lat,$lng);
-  node["amenity"="place_of_worship"]["name"~"مسجد|جامع|زاوية|mosque|masjid",i](around:$radiusMeters,$lat,$lng);
-  way["amenity"="place_of_worship"]["name"~"مسجد|جامع|زاوية|mosque|masjid",i](around:$radiusMeters,$lat,$lng);
+  nwr["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$lat,$lng);
+  nwr["building"="mosque"](around:$radiusMeters,$lat,$lng);
+  nwr["amenity"="place_of_worship"]["religion"="islam"](around:$radiusMeters,$lat,$lng);
 );
-out center 80;
+out center 100;
 ''';
 
     for (final endpoint in _overpassMirrors) {
@@ -72,13 +213,14 @@ out center 80;
         final response = await http
             .post(
               Uri.parse(endpoint),
-              headers: {
+              headers: const {
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'User-Agent': 'MosqueFinderApp/1.3.0',
+                'Accept': 'application/json',
               },
               body: {'data': query},
             )
-            .timeout(const Duration(seconds: 14));
+            .timeout(const Duration(seconds: 10));
 
         if (response.statusCode != 200) continue;
 
@@ -213,7 +355,7 @@ out center 80;
     try {
       final prefs = await SharedPreferences.getInstance();
       final encoded = jsonEncode(
-        mosques.take(80).map((m) => m.toCacheJson()).toList(),
+        mosques.take(120).map((m) => m.toCacheJson()).toList(),
       );
       await prefs.setString(_cacheKey, encoded);
       await prefs.setString(
