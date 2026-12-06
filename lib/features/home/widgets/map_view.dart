@@ -28,6 +28,7 @@ class _MapViewState extends ConsumerState<MapView>
   late AnimationController _pulseCtrl;
   int _tileStyleIndex = 0;
   bool _centeredOnceOnGps = false;
+  bool _searchingNearest = false;
 
   // Crisp, detailed map layers (Google Maps Arabic Road, Satellite Hybrid, OSM, Dark)
   static const _tileUrls = [
@@ -86,6 +87,72 @@ class _MapViewState extends ConsumerState<MapView>
         ? ['خريطة الشوارع (Google)', 'قمر صناعي (Satellite)', 'OpenStreetMap', 'الوضع الليلي']
         : ['Google Streets', 'Satellite Hybrid', 'OpenStreetMap', 'Dark Map'];
     showAppToast(context, labels[_tileStyleIndex], icon: Icons.layers_rounded);
+  }
+
+  Future<void> _findNearestMosque(bool isArabic) async {
+    if (_searchingNearest) return;
+    setState(() => _searchingNearest = true);
+
+    try {
+      final loc = await LocationService.getCurrentLocation();
+      if (loc.needsGpsEnabled) {
+        await LocationService.openLocationSettings();
+      } else if (loc.status == LocationStatus.permissionDeniedForever) {
+        await LocationService.openAppSettings();
+      }
+
+      ref.invalidate(locationResultProvider);
+      ref.invalidate(userLocationProvider);
+      ref.invalidate(osmMosquesProvider);
+      await ref.read(osmMosquesProvider.future);
+
+      final pos = loc.position ?? ref.read(userLocationProvider).valueOrNull;
+      final all = ref.read(combinedMosquesProvider);
+
+      // Filter out flagged/closed mosques; include both real map (blue) and community (green/yellow)
+      final candidates = all
+          .where((m) => m.status != MosqueStatus.flagged)
+          .map((m) {
+        if (pos == null) return m;
+        final d = MosqueModel.calculateDistanceMeters(
+          pos.latitude,
+          pos.longitude,
+          m.latitude,
+          m.longitude,
+        );
+        return m.copyWith(distance: d);
+      }).toList()
+        ..sort((a, b) => a.distance.compareTo(b.distance));
+
+      if (!mounted) return;
+
+      if (candidates.isEmpty) {
+        showAppToast(
+          context,
+          isArabic
+              ? 'لم يتم العثور على مساجد قريبة حالياً'
+              : 'No nearby mosques found right now',
+          icon: Icons.mosque_outlined,
+        );
+        return;
+      }
+
+      final nearest = candidates.first;
+      ref.read(homeProvider.notifier).selectMosque(nearest);
+      _mapController.move(LatLng(nearest.latitude, nearest.longitude), 16.4);
+
+      final name = isArabic ? nearest.nameAr : nearest.nameEn;
+      final dist = nearest.distanceTextLocalized(isArabic);
+      showAppToast(
+        context,
+        isArabic
+            ? 'أقرب مسجد: $name ($dist)'
+            : 'Nearest mosque: $name ($dist)',
+        icon: Icons.near_me_rounded,
+      );
+    } finally {
+      if (mounted) setState(() => _searchingNearest = false);
+    }
   }
 
   @override
@@ -255,6 +322,101 @@ class _MapViewState extends ConsumerState<MapView>
                 ],
               ),
             ),
+          ),
+        ),
+
+        // ── Find Nearest Mosque Button (Left) ──────────────────────────
+        Positioned(
+          left: AppSpacing.md,
+          bottom: 205,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Compact color legend pill
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLowest.withAlpha(238),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withAlpha(25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _MiniDot(
+                      color: const Color(0xFF1A73E8),
+                      label: isArabic ? 'خريطة' : 'Map',
+                    ),
+                    const SizedBox(width: 8),
+                    _MiniDot(
+                      color: AppColors.primary,
+                      label: isArabic ? 'مؤكد' : 'Verified',
+                    ),
+                    const SizedBox(width: 8),
+                    _MiniDot(
+                      color: AppColors.unverified,
+                      label: isArabic ? 'مجتمع' : 'Pending',
+                    ),
+                  ],
+                ),
+              ),
+              Material(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                elevation: 5,
+                shadowColor: AppColors.primary.withAlpha(110),
+                child: InkWell(
+                  onTap:
+                      _searchingNearest ? null : () => _findNearestMosque(isArabic),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_searchingNearest)
+                          const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        else
+                          const Icon(
+                            Icons.near_me_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        const SizedBox(width: 7),
+                        Text(
+                          _searchingNearest
+                              ? (isArabic ? 'جاري البحث...' : 'Searching...')
+                              : (isArabic ? 'أقرب مسجد' : 'Nearest Mosque'),
+                          style: AppTextStyles.labelMd.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
 
@@ -631,6 +793,36 @@ class _MapTopBar extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MiniDot extends StatelessWidget {
+  final Color color;
+  final String label;
+
+  const _MiniDot({required this.color, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: AppTextStyles.labelSm.copyWith(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: AppColors.onSurface,
+          ),
+        ),
+      ],
     );
   }
 }
